@@ -34,7 +34,9 @@ export type BoardAction =
   | { type: "RESTORE_CARD"; cardId: string }
   | { type: "DUPLICATE_CARD"; cardId: string }
   | { type: "SET_CARD_COVER"; cardId: string; cover: LabelColor | undefined }
-  | { type: "SORT_CARDS"; listId: string; by: CardSort };
+  | { type: "SORT_CARDS"; listId: string; by: CardSort }
+  | { type: "BULK_MOVE_CARDS"; cardIds: string[]; toListId: string }
+  | { type: "BULK_DELETE_CARDS"; cardIds: string[] };
 
 const CARD_COMPARATORS: Record<CardSort, (a: Card, b: Card) => number> = {
   dueDate: (a, b) => {
@@ -203,7 +205,6 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
           ? insertAt(fromCardIds, action.cardId, action.toIndex)
           : insertAt(toList.cardIds, action.cardId, action.toIndex);
 
-      // ย้ายข้ามลิสต์เท่านั้นถึงจะบันทึก (จัดลำดับใน list เดิมไม่นับ)
       const moved = { ...card, listId: toList.id };
       const nextCard =
         action.fromListId === action.toListId
@@ -318,13 +319,13 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
           dueDate: card.dueDate,
           cover: card.cover,
           labelIds: [...card.labelIds],
+          //checklist ต้องได้ id ใหม่ทุก item ไม่งั้นติ๊กใบหนึ่งแล้ว key ชนกับอีกใบ
           checklist: card.checklist?.map((item) => ({ ...item, id: nanoid() })),
           createdAt: Date.now(),
         },
         `Copied from "${card.title}"`
       );
 
-      // วางต่อจากใบต้นฉบับทันที
       const index = list.cardIds.indexOf(card.id);
       const cardIds = insertAt(list.cardIds, id, index + 1);
 
@@ -348,7 +349,6 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       const list = state.lists[action.listId];
       if (!list) return state;
       const compare = CARD_COMPARATORS[action.by];
-      // .sort() แก้ array เดิม จึงต้อง copy ก่อนด้วย [...] (immutable)
       const cardIds = [...list.cardIds].sort((idA, idB) => {
         const a = state.cards[idA];
         const b = state.cards[idB];
@@ -356,6 +356,52 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         return compare(a, b);
       });
       return { ...state, lists: { ...state.lists, [list.id]: { ...list, cardIds } } };
+    }
+
+    case "BULK_MOVE_CARDS": {
+      const toList = state.lists[action.toListId];
+      if (!toList) return state;
+
+      const lists = { ...state.lists };
+      const cards = { ...state.cards };
+      const movedIds: string[] = [];
+
+      for (const cardId of action.cardIds) {
+        const card = cards[cardId];
+        if (!card || card.listId === toList.id) continue;
+        const fromList = lists[card.listId];
+        if (fromList) {
+          lists[fromList.id] = { ...fromList, cardIds: fromList.cardIds.filter((id) => id !== cardId) };
+        }
+        cards[cardId] = withActivity(
+          { ...card, listId: toList.id },
+          `Moved from "${fromList?.title ?? "?"}" to "${toList.title}"`
+        );
+        movedIds.push(cardId);
+      }
+
+      if (movedIds.length === 0) return state;
+      lists[toList.id] = { ...lists[toList.id], cardIds: [...lists[toList.id].cardIds, ...movedIds] };
+      return { ...state, lists, cards };
+    }
+
+    case "BULK_DELETE_CARDS": {
+      const toDelete = new Set(action.cardIds);
+      const cards = { ...state.cards };
+      const lists = { ...state.lists };
+      const touchedLists = new Set<string>();
+
+      for (const cardId of toDelete) {
+        const card = cards[cardId];
+        if (!card) continue;
+        touchedLists.add(card.listId);
+        delete cards[cardId];
+      }
+      for (const listId of touchedLists) {
+        const list = lists[listId];
+        if (list) lists[listId] = { ...list, cardIds: list.cardIds.filter((id) => !toDelete.has(id)) };
+      }
+      return { ...state, cards, lists };
     }
 
     default:

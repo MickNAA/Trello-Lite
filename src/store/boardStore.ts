@@ -48,6 +48,9 @@ interface BoardStore extends BoardState {
   setCardCover: (cardId: string, cover: LabelColor | undefined) => void;
 
   sortCards: (listId: string, by: CardSort) => void;
+
+  bulkMoveCards: (cardIds: string[], toListId: string) => void;
+  bulkDeleteCards: (cardIds: string[]) => void;
 }
 
 const STORAGE_KEY = "trello-lite:state";
@@ -61,7 +64,7 @@ function migrateLegacyStorage() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: parsed, version: 0 }));
     }
   } catch {
-    // ignore 
+    // ignore
   }
 }
 migrateLegacyStorage();
@@ -97,7 +100,7 @@ export const useBoardStore = create<BoardStore>()(
           .flatMap((listId) => state.lists[listId]?.cardIds ?? [])
           .map((id) => state.cards[id])
           .filter((card) => card && card.archivedAt)
-          .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)); // archive ล่าสุดอยู่บน
+          .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
       },
 
       addBoard: (title) => get().dispatch({ type: "ADD_BOARD", title }),
@@ -135,6 +138,9 @@ export const useBoardStore = create<BoardStore>()(
       setCardCover: (cardId, cover) => get().dispatch({ type: "SET_CARD_COVER", cardId, cover }),
 
       sortCards: (listId, by) => get().dispatch({ type: "SORT_CARDS", listId, by }),
+
+      bulkMoveCards: (cardIds, toListId) => get().dispatch({ type: "BULK_MOVE_CARDS", cardIds, toListId }),
+      bulkDeleteCards: (cardIds) => get().dispatch({ type: "BULK_DELETE_CARDS", cardIds }),
     }),
     { name: STORAGE_KEY }
   )

@@ -10,6 +10,8 @@ interface CardProps {
   card: CardType;
   labels: Label[];
   onOpen: () => void;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }
 
 const DUE_STYLE: Record<DueStatus, string> = {
@@ -27,7 +29,7 @@ const DUE_TITLE: Record<DueStatus, string> = {
 const BADGE_BASE =
   "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 font-display text-[10px] font-bold tracking-wide";
 
-export function Card({ card, labels, onOpen }: CardProps) {
+export function Card({ card, labels, onOpen, selected = false, onToggleSelect }: CardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
     data: { type: "card", cardId: card.id, listId: card.listId },
@@ -51,11 +53,31 @@ export function Card({ card, labels, onOpen }: CardProps) {
       style={style}
       {...attributes}
       {...listeners}
-      onClick={onOpen}
+      onClick={(e) => {
+        if (onToggleSelect && (e.shiftKey || e.ctrlKey || e.metaKey)) onToggleSelect();
+        else onOpen();
+      }}
+      aria-selected={onToggleSelect ? selected : undefined}
       className={`index-card group cursor-grab px-3 pb-3 pt-2 text-ink shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-shadow hover:shadow-[0_3px_8px_rgba(0,0,0,0.3)] active:cursor-grabbing ${
         isDragging ? "opacity-40" : ""
-      }`}
+      } ${selected ? "outline outline-2 -outline-offset-2 outline-accent" : ""}`}
     >
+      {onToggleSelect && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation(); // ไม่ให้คลิกทะลุไปเปิดการ์ด
+            onToggleSelect();
+          }}
+          aria-label={selected ? `Deselect ${card.title}` : `Select ${card.title}`}
+          className={`absolute right-1.5 top-2 z-10 flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ring-1 transition-opacity ${
+            selected
+              ? "bg-accent text-ink ring-accent"
+              : "bg-surface/90 text-transparent opacity-0 ring-ink-soft/40 group-hover:opacity-100 hover:text-ink-soft"
+          }`}
+        >
+          ✓
+        </button>
+      )}
       {card.cover && <div aria-hidden className={`-mx-3 -mt-2 mb-2 h-7 ${COLOR_BG[card.cover]}`} />}
       {labels.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1">

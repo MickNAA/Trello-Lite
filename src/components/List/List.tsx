@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -15,6 +15,14 @@ interface ListProps {
   searchQuery?: string;
   labelFilter?: string[];
   overdueOnly?: boolean;
+  addCardRequest?: AddCardRequest | null;
+  selectedIds?: string[];
+  onToggleSelect?: (cardId: string) => void;
+}
+
+export interface AddCardRequest {
+  listId: string;
+  nonce: number;
 }
 
 const SORT_OPTIONS: { value: CardSort; label: string }[] = [
@@ -24,7 +32,16 @@ const SORT_OPTIONS: { value: CardSort; label: string }[] = [
   { value: "oldest", label: "Oldest first" },
 ];
 
-export function List({ list, onOpenCard, searchQuery = "", labelFilter = [], overdueOnly = false }: ListProps) {
+export function List({
+  list,
+  onOpenCard,
+  searchQuery = "",
+  labelFilter = [],
+  overdueOnly = false,
+  addCardRequest = null,
+  selectedIds = [],
+  onToggleSelect,
+}: ListProps) {
   const cards = useBoardStore(useShallow((state) => state.getCards(list.id)));
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
   const addCard = useBoardStore((state) => state.addCard);
@@ -33,6 +50,12 @@ export function List({ list, onOpenCard, searchQuery = "", labelFilter = [], ove
   const sortCards = useBoardStore((state) => state.sortCards);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    if (addCardRequest?.listId === list.id) setAdding(true);
+  }, [addCardRequest, list.id]);
+
+  const selecting = selectedIds.length > 0;
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: list.id,
@@ -111,7 +134,9 @@ export function List({ list, onOpenCard, searchQuery = "", labelFilter = [], ove
               key={card.id}
               card={card}
               labels={labels.filter((l) => card.labelIds.includes(l.id))}
-              onOpen={() => onOpenCard(card.id)}
+              onOpen={() => (selecting && onToggleSelect ? onToggleSelect(card.id) : onOpenCard(card.id))}
+              selected={selectedIds.includes(card.id)}
+              onToggleSelect={onToggleSelect ? () => onToggleSelect(card.id) : undefined}
             />
           ))}
         </SortableContext>

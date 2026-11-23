@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -15,22 +15,28 @@ import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordin
 import type { Board as BoardType } from "../../types";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
-import { List } from "../List/List";
+import { List, type AddCardRequest } from "../List/List";
 import { Card } from "../Card/Card";
 import { LabelPill } from "../ui/LabelPill";
 import { CardDetailModal } from "../Card/CardDetailModal";
+import { useHotkey } from "../../hooks/useHotkey";
 
 export function Board({ board }: { board: BoardType }) {
+  // selector ที่คำนวณ array (ผ่านฟังก์ชันสำเร็จรูปใน store)
   const lists = useBoardStore(useShallow((state) => state.getLists(board.id)));
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
 
+  // selector ที่ดึง record ดิบๆ
   const listsById = useBoardStore((state) => state.lists);
   const cardsById = useBoardStore((state) => state.cards);
 
+  // action functions
   const addList = useBoardStore((state) => state.addList);
   const reorderLists = useBoardStore((state) => state.reorderLists);
   const reorderCards = useBoardStore((state) => state.reorderCards);
   const moveCard = useBoardStore((state) => state.moveCard);
+  const bulkMoveCards = useBoardStore((state) => state.bulkMoveCards);
+  const bulkDeleteCards = useBoardStore((state) => state.bulkDeleteCards);
 
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -39,6 +45,51 @@ export function Board({ board }: { board: BoardType }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [labelFilter, setLabelFilter] = useState<string[]>([]);
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [addCardRequest, setAddCardRequest] = useState<AddCardRequest | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  function toggleSelect(cardId: string) {
+    setSelectedIds((prev) => (prev.includes(cardId) ? prev.filter((id) => id !== cardId) : [...prev, cardId]));
+  }
+
+  function clearSelection() {
+    setSelectedIds([]);
+  }
+
+  function moveSelected(toListId: string) {
+    bulkMoveCards(selectedIds, toListId);
+    clearSelection();
+  }
+
+  function deleteSelected() {
+    const n = selectedIds.length;
+    if (!confirm(`Delete ${n} card${n === 1 ? "" : "s"} permanently? This can't be undone.`)) return;
+    bulkDeleteCards(selectedIds);
+    clearSelection();
+  }
+
+  const modalOpen = openCardId !== null;
+
+  useHotkey(
+    "/",
+    (e) => {
+      e.preventDefault();
+      searchRef.current?.focus();
+    },
+    { enabled: !modalOpen }
+  );
+
+  useHotkey(
+    "n",
+    (e) => {
+      e.preventDefault();
+      if (lists.length > 0) setAddCardRequest({ listId: lists[0].id, nonce: Date.now() });
+    },
+    { enabled: !modalOpen }
+  );
+
+  useHotkey("Escape", clearSelection, { enabled: !modalOpen && selectedIds.length > 0 });
 
   function toggleLabelFilter(labelId: string) {
     setLabelFilter((prev) =>
@@ -110,10 +161,17 @@ export function Board({ board }: { board: BoardType }) {
       <div className="mb-4 flex flex-wrap items-center gap-3">
       <div className="relative w-full max-w-xs">
         <input
+          ref={searchRef}
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search cards…"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setSearchQuery("");
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Search cards…  ( / )"
           className="w-full rounded-sm border border-line/40 bg-bg-soft px-3 py-1.5 pr-7 text-sm text-surface placeholder:text-surface/40 outline-none focus:border-accent"
         />
         {searchQuery && (
@@ -174,7 +232,17 @@ export function Board({ board }: { board: BoardType }) {
         <div className="flex items-start gap-4 overflow-x-auto pb-4">
           <SortableContext items={board.listIds} strategy={horizontalListSortingStrategy}>
             {lists.map((list) => (
-              <List key={list.id} list={list} onOpenCard={setOpenCardId} searchQuery={searchQuery} labelFilter={labelFilter} overdueOnly={overdueOnly} />
+              <List
+                key={list.id}
+                list={list}
+                onOpenCard={setOpenCardId}
+                searchQuery={searchQuery}
+                labelFilter={labelFilter}
+                overdueOnly={overdueOnly}
+                addCardRequest={addCardRequest}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+              />
             ))}
           </SortableContext>
 
@@ -235,6 +303,45 @@ export function Board({ board }: { board: BoardType }) {
           ) : null}
         </DragOverlay>
       </DndContext>
+
+      {selectedIds.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Bulk actions"
+          className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-md bg-surface px-4 py-2.5 text-ink shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+        >
+          <span className="font-display text-xs font-bold">{selectedIds.length} selected</span>
+          <select
+            value=""
+            onChange={(e) => {
+              if (e.target.value) moveSelected(e.target.value);
+            }}
+            aria-label="Move selected cards to list"
+            className="rounded-sm border border-line/40 bg-white/60 px-2 py-1 text-xs outline-none"
+          >
+            <option value="" disabled>
+              Move to…
+            </option>
+            {lists.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.title}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={deleteSelected}
+            className="font-display text-xs font-bold uppercase tracking-wide text-rust hover:underline"
+          >
+            Delete
+          </button>
+          <button
+            onClick={clearSelection}
+            className="font-display text-xs uppercase tracking-wide text-ink-soft hover:underline"
+          >
+            Cancel (Esc)
+          </button>
+        </div>
+      )}
 
       {openCard && <CardDetailModal card={openCard} onClose={() => setOpenCardId(null)} />}
     </div>
