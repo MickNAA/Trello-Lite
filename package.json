@@ -16,6 +16,7 @@
     "nanoid": "^6.0.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
+    "react-hook-form": "^7.92.0",
     "react-router-dom": "^7.18.2",
     "zustand": "^5.0.15"
   },
