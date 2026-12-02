@@ -20,13 +20,14 @@ import { Card } from "../Card/Card";
 import { LabelPill } from "../ui/LabelPill";
 import { CardDetailModal } from "../Card/CardDetailModal";
 import { useHotkey } from "../../hooks/useHotkey";
+import { fieldError, listTitleSchema } from "../../schemas";
 
 export function Board({ board }: { board: BoardType }) {
-  // selector ที่คำนวณ array (ผ่านฟังก์ชันสำเร็จรูปใน store)
+  // selector ที่คำนวณ array 
   const lists = useBoardStore(useShallow((state) => state.getLists(board.id)));
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
 
-  // selector ที่ดึง record ดิบๆ
+  // selector ที่ดึง record ดิบๆ 
   const listsById = useBoardStore((state) => state.lists);
   const cardsById = useBoardStore((state) => state.cards);
 
@@ -149,9 +150,12 @@ export function Board({ board }: { board: BoardType }) {
   const activeCard = activeCardId ? cardsById[activeCardId] : null;
   const openCard = openCardId ? cardsById[openCardId] : null;
 
+  const parsedListTitle = listTitleSchema.safeParse(listDraft);
+  const listTitleError = fieldError(listTitleSchema, listDraft);
+
   function submitNewList() {
-    const trimmed = listDraft.trim();
-    if (trimmed) addList(board.id, trimmed);
+    if (!parsedListTitle.success) return;
+    addList(board.id, parsedListTitle.data);
     setListDraft("");
     setAddingList(false);
   }
@@ -263,10 +267,11 @@ export function Board({ board }: { board: BoardType }) {
                   placeholder="List name…"
                   className="w-full bg-transparent text-sm font-medium text-ink outline-none"
                 />
+                {listTitleError && <p className="text-[11px] text-rust">{listTitleError}</p>}
                 <div className="mt-2 flex gap-2">
                   <button
                     onClick={submitNewList}
-                    disabled={listDraft.trim().length === 0}
+                    disabled={!parsedListTitle.success}
                     className="rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink"
                   >
                     Add list

@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import type { Card, LabelColor } from "../../types";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { Card } from "../../types";
+import {
+  cardDetailsFormSchema,
+  checklistItemFormSchema,
+  commentFormSchema,
+  labelFormSchema,
+  type CardDetailsForm,
+  type ChecklistItemForm,
+  type CommentForm,
+  type LabelForm,
+} from "../../schemas";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
 import { LabelPill } from "../ui/LabelPill";
@@ -8,26 +19,6 @@ import { ProgressBar } from "../ui/ProgressBar";
 import { formatFullTime, formatRelativeTime } from "../../utils/time";
 import { COLOR_BG, COLOR_OPTIONS } from "../../utils/colors";
 
-interface DetailsForm {
-  title: string;
-  description: string;
-  dueDate: string; 
-}
-
-interface LabelForm {
-  name: string;
-  color: LabelColor;
-}
-
-interface ChecklistItemForm {
-  text: string;
-}
-
-interface CommentForm {
-  text: string;
-}
-
-const notBlank = (v: string) => v.trim().length > 0 || "Can't be empty";
 
 const SECTION_TITLE = "mb-1 font-display text-[11px] font-bold uppercase tracking-wide text-ink-soft";
 const INPUT = "rounded-sm border border-line/40 bg-white/60 px-2 py-1 text-sm outline-none focus:border-accent";
@@ -35,7 +26,7 @@ const PRIMARY_BTN =
   "rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink disabled:cursor-not-allowed disabled:opacity-40";
 const ERROR_TEXT = "mt-1 text-[11px] text-rust";
 
-function toDetails(card: Card): DetailsForm {
+function toDetails(card: Card): CardDetailsForm {
   return {
     title: card.title,
     description: card.description ?? "",
@@ -61,23 +52,30 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
   const [addingLabel, setAddingLabel] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
 
-  const details = useForm<DetailsForm>({
+  // ===== ฟอร์ม 1: รายละเอียดการ์ด (title / description / due date) บันทึกพร้อมกันด้วยปุ่ม Save
+  const details = useForm<CardDetailsForm>({
+    resolver: zodResolver(cardDetailsFormSchema), // Zod ตรวจแทนกฎใน register
     defaultValues: toDetails(card),
     mode: "onChange", 
   });
   const { isDirty: detailsDirty, isValid: detailsValid, errors: detailsErrors } = details.formState;
 
-  function saveDetails(values: DetailsForm) {
+  function saveDetails(values: CardDetailsForm) {
     updateCard(card.id, {
-      title: values.title.trim(),
+      title: values.title,
       description: values.description,
       dueDate: values.dueDate || undefined,
     });
-    details.reset({ ...values, title: values.title.trim() });
+    details.reset(values);
   }
 
-  const labelForm = useForm<LabelForm>({ defaultValues: { name: "", color: "mustard" }, mode: "onChange" });
-  const selectedLabelColor = labelForm.watch("color"); 
+  // ===== ฟอร์ม 2: สร้าง label ใหม่
+  const labelForm = useForm<LabelForm>({
+    resolver: zodResolver(labelFormSchema),
+    defaultValues: { name: "", color: "mustard" },
+    mode: "onChange",
+  });
+  const selectedLabelColor = labelForm.watch("color");
 
   function closeLabelForm() {
     labelForm.reset();
@@ -85,21 +83,31 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
   }
 
   function submitLabel(values: LabelForm) {
-    addLabel(values.name.trim(), values.color);
+    addLabel(values.name, values.color);
     closeLabelForm();
   }
 
-  const itemForm = useForm<ChecklistItemForm>({ defaultValues: { text: "" }, mode: "onChange" });
+  // ===== ฟอร์ม 3: เพิ่ม checklist item
+  const itemForm = useForm<ChecklistItemForm>({
+    resolver: zodResolver(checklistItemFormSchema),
+    defaultValues: { text: "" },
+    mode: "onChange",
+  });
 
   function submitItem(values: ChecklistItemForm) {
-    addChecklistItem(card.id, values.text.trim());
-    itemForm.reset();
+    addChecklistItem(card.id, values.text);
+    itemForm.reset(); 
   }
 
-  const commentForm = useForm<CommentForm>({ defaultValues: { text: "" }, mode: "onChange" });
+  // ===== ฟอร์ม 4: คอมเมนต์
+  const commentForm = useForm<CommentForm>({
+    resolver: zodResolver(commentFormSchema),
+    defaultValues: { text: "" },
+    mode: "onChange",
+  });
 
   function submitComment(values: CommentForm) {
-    addComment(card.id, values.text.trim());
+    addComment(card.id, values.text);
     commentForm.reset();
   }
 
@@ -128,11 +136,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
   const activity = [...(card.activity ?? [])].reverse();
   const visibleActivity = showAllActivity ? activity : activity.slice(0, 5);
 
-  const titleField = details.register("title", {
-    validate: notBlank,
-    maxLength: { value: 120, message: "Max 120 characters" },
-  });
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 px-4 py-12"
@@ -148,7 +151,7 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           <div className="flex items-start justify-between gap-4">
             <div className="w-full">
               <textarea
-                {...titleField}
+                {...details.register("title")}
                 rows={1}
                 aria-invalid={detailsErrors.title ? true : undefined}
                 onKeyDown={(e) => {
@@ -174,14 +177,13 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           <div className="mt-4">
             <p className={SECTION_TITLE}>Due date</p>
             <input type="date" {...details.register("dueDate")} className={INPUT} />
+            {detailsErrors.dueDate && <p className={ERROR_TEXT}>{detailsErrors.dueDate.message}</p>}
           </div>
 
           <div className="mt-4">
             <p className={SECTION_TITLE}>Description</p>
             <textarea
-              {...details.register("description", {
-                maxLength: { value: 2000, message: "Max 2000 characters" },
-              })}
+              {...details.register("description")}
               placeholder="Add more detail…"
               rows={4}
               className={`w-full resize-none ${INPUT} py-1.5`}
@@ -189,6 +191,7 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
             {detailsErrors.description && <p className={ERROR_TEXT}>{detailsErrors.description.message}</p>}
           </div>
 
+          {/* แถบบันทึกโผล่เฉพาะเมื่อมีการแก้ */}
           {detailsDirty && (
             <div className="mt-2 flex items-center gap-3">
               <button type="submit" disabled={!detailsValid} className={PRIMARY_BTN}>
@@ -239,13 +242,10 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
             <form onSubmit={labelForm.handleSubmit(submitLabel)} className="mt-2 flex flex-wrap items-center gap-2">
               <input
                 autoFocus
-                {...labelForm.register("name", {
-                  validate: notBlank,
-                  maxLength: { value: 24, message: "Max 24 characters" },
-                })}
+                {...labelForm.register("name")}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
-                    e.stopPropagation(); // ปิดแค่ฟอร์ม label ไม่ให้ Esc ไปปิดทั้งโมดัล
+                    e.stopPropagation();
                     closeLabelForm();
                   }
                 }}
@@ -260,7 +260,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
                     role="radio"
                     aria-checked={selectedLabelColor === c}
                     aria-label={c}
-                    // setValue = เขียนค่าลงฟอร์มจากโค้ด (สำหรับ UI ที่ไม่ใช่ input มาตรฐาน)
                     onClick={() => labelForm.setValue("color", c)}
                     className={`h-5 w-5 rounded-full ring-2 ${COLOR_BG[c]} ${
                       selectedLabelColor === c ? "ring-ink" : "ring-transparent"
@@ -274,14 +273,14 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
               <button type="button" onClick={closeLabelForm} className="font-display text-[11px] uppercase text-ink-soft">
                 Cancel
               </button>
-              {labelForm.formState.errors.name?.type === "maxLength" && (
+              {labelForm.formState.errors.name && (
                 <p className={`w-full ${ERROR_TEXT}`}>{labelForm.formState.errors.name.message}</p>
               )}
             </form>
           )}
         </div>
 
-        {/* (ปุ่มกดแล้วบันทึกทันที ไม่ใช่ฟอร์ม) */}
+        {/* ===== Cover */}
         <div className="mt-4">
           <p className={SECTION_TITLE}>Cover</p>
           <div className="flex items-center gap-1.5">
@@ -309,7 +308,7 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           </div>
         </div>
 
-        {/* Checklist */}
+        {/* ===== Checklist */}
         <div className="mt-4">
           <div className="mb-1 flex items-center justify-between">
             <p className="font-display text-[11px] font-bold uppercase tracking-wide text-ink-soft">Checklist</p>
@@ -348,22 +347,14 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
             ))}
           </ul>
 
+          {/* <form> ทำให้ Enter = submit ให้เองโดยไม่ต้องเขียน onKeyDown */}
           <form onSubmit={itemForm.handleSubmit(submitItem)} className="mt-2 flex items-center gap-2">
-            <input
-              {...itemForm.register("text", {
-                validate: notBlank,
-                maxLength: { value: 200, message: "Max 200 characters" },
-              })}
-              placeholder="Add an item…"
-              className={`flex-1 ${INPUT}`}
-            />
+            <input {...itemForm.register("text")} placeholder="Add an item…" className={`flex-1 ${INPUT}`} />
             <button type="submit" disabled={!itemForm.formState.isValid} className={PRIMARY_BTN}>
               Add
             </button>
           </form>
-          {itemForm.formState.errors.text?.type === "maxLength" && (
-            <p className={ERROR_TEXT}>{itemForm.formState.errors.text.message}</p>
-          )}
+          {itemForm.formState.errors.text && <p className={ERROR_TEXT}>{itemForm.formState.errors.text.message}</p>}
         </div>
 
         {/* ===== Comments */}
@@ -371,12 +362,8 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           <p className={SECTION_TITLE}>Comments{comments.length > 0 ? ` (${comments.length})` : ""}</p>
           <form onSubmit={commentForm.handleSubmit(submitComment)}>
             <textarea
-              {...commentForm.register("text", {
-                validate: notBlank,
-                maxLength: { value: 1000, message: "Max 1000 characters" },
-              })}
+              {...commentForm.register("text")}
               onKeyDown={(e) => {
-                // textarea กด Enter = ขึ้นบรรทัดใหม่ จึงใช้ Ctrl/Cmd+Enter ส่งแทน
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
                   commentForm.handleSubmit(submitComment)();
@@ -386,7 +373,7 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
               rows={2}
               className={`w-full resize-none ${INPUT} py-1.5`}
             />
-            {commentForm.formState.errors.text?.type === "maxLength" && (
+            {commentForm.formState.errors.text && (
               <p className={ERROR_TEXT}>{commentForm.formState.errors.text.message}</p>
             )}
             <button type="submit" disabled={!commentForm.formState.isValid} className={`mt-1 ${PRIMARY_BTN}`}>

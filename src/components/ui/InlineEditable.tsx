@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
+import type { z } from "zod";
 
 interface InlineEditableProps {
   value: string;
@@ -6,16 +7,24 @@ interface InlineEditableProps {
   className?: string;
   as?: "input" | "textarea";
   placeholder?: string;
+  schema?: z.ZodType<string, string>;
 }
 
-export function InlineEditable({ value, onSave, className = "", as = "input", placeholder }: InlineEditableProps) {
+export function InlineEditable({ value, onSave, className = "", as = "input", placeholder, schema }: InlineEditableProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   function commit() {
-    const trimmed = draft.trim();
-    if (trimmed && trimmed !== value) onSave(trimmed);
+    let next: string | null;
+    if (schema) {
+      const result = schema.safeParse(draft);
+      next = result.success ? result.data : null;
+    } else {
+      next = draft.trim() || null;
+    }
+
+    if (next !== null && next !== value) onSave(next);
     else setDraft(value);
     setEditing(false);
   }

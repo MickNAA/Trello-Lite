@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../store/boardStore";
+import { boardTitleSchema, fieldError } from "../schemas";
 
 export function Home() {
   const boards = useBoardStore(useShallow((state) => state.getBoards()));
@@ -10,9 +11,12 @@ export function Home() {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
 
+  const parsed = boardTitleSchema.safeParse(draft);
+  const error = fieldError(boardTitleSchema, draft);
+
   function submit() {
-    const trimmed = draft.trim();
-    if (trimmed) addBoard(trimmed);
+    if (!parsed.success) return;
+    addBoard(parsed.data);
     setDraft("");
     setCreating(false);
   }
@@ -60,10 +64,11 @@ export function Home() {
               placeholder="Board name…"
               className="bg-transparent text-sm font-medium text-ink outline-none"
             />
+            {error && <p className="text-[11px] text-rust">{error}</p>}
             <div className="flex gap-2">
               <button
                 onClick={submit}
-                disabled={draft.trim().length === 0}
+                disabled={!parsed.success}
                 className="rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink"
               >
                 Create

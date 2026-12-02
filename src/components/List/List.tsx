@@ -4,6 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities";
 import type { CardSort, List as ListType } from "../../types";
 import { getDueStatus } from "../../utils/due";
+import { cardTitleSchema, fieldError, listTitleSchema } from "../../schemas";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
 import { Card } from "../Card/Card";
@@ -73,9 +74,12 @@ export function List({
     return matchesText && matchesLabel && matchesDue;
   });
 
+  const parsedCardTitle = cardTitleSchema.safeParse(draft);
+  const cardTitleError = fieldError(cardTitleSchema, draft);
+
   function submitNewCard() {
-    const trimmed = draft.trim();
-    if (trimmed) addCard(list.id, trimmed);
+    if (!parsedCardTitle.success) return;
+    addCard(list.id, parsedCardTitle.data);
     setDraft("");
     setAdding(false);
   }
@@ -94,6 +98,7 @@ export function List({
         <InlineEditable
           value={list.title}
           onSave={(v) => renameList(list.id, v)}
+          schema={listTitleSchema}
           className="font-display text-xs font-bold uppercase tracking-wide text-surface"
         />
         <button
@@ -168,10 +173,11 @@ export function List({
               rows={2}
               className="w-full resize-none bg-transparent text-sm text-ink outline-none"
             />
+            {cardTitleError && <p className="text-[11px] text-rust">{cardTitleError}</p>}
             <div className="mt-1 flex gap-2">
               <button
                 onClick={submitNewCard}
-                disabled={draft.trim().length === 0}
+                disabled={!parsedCardTitle.success}
                 className="rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink"
               >
                 Add
