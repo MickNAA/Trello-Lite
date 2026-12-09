@@ -20,14 +20,15 @@ import { Card } from "../Card/Card";
 import { LabelPill } from "../ui/LabelPill";
 import { CardDetailModal } from "../Card/CardDetailModal";
 import { useHotkey } from "../../hooks/useHotkey";
+import { useConfirm } from "../../hooks/useConfirm";
 import { fieldError, listTitleSchema } from "../../schemas";
 
 export function Board({ board }: { board: BoardType }) {
-  // selector ที่คำนวณ array 
+  // selector ที่คำนวณ array (ผ่านฟังก์ชันสำเร็จรูปใน store)
   const lists = useBoardStore(useShallow((state) => state.getLists(board.id)));
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
 
-  // selector ที่ดึง record ดิบๆ 
+  // selector ที่ดึง record ดิบๆ — ใช้แทนที่ `state.lists` / `state.cards` เดิมจาก Context
   const listsById = useBoardStore((state) => state.lists);
   const cardsById = useBoardStore((state) => state.cards);
 
@@ -38,6 +39,7 @@ export function Board({ board }: { board: BoardType }) {
   const moveCard = useBoardStore((state) => state.moveCard);
   const bulkMoveCards = useBoardStore((state) => state.bulkMoveCards);
   const bulkDeleteCards = useBoardStore((state) => state.bulkDeleteCards);
+  const confirm = useConfirm();
 
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -63,9 +65,15 @@ export function Board({ board }: { board: BoardType }) {
     clearSelection();
   }
 
-  function deleteSelected() {
+  async function deleteSelected() {
     const n = selectedIds.length;
-    if (!confirm(`Delete ${n} card${n === 1 ? "" : "s"} permanently? This can't be undone.`)) return;
+    const ok = await confirm({
+      title: `Delete ${n} card${n === 1 ? "" : "s"}?`,
+      message: "This can't be undone. Archive keeps cards restorable.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     bulkDeleteCards(selectedIds);
     clearSelection();
   }

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const LIMITS = {
   boardTitle: 60,
+  boardDescription: 500,
   listTitle: 60,
   cardTitle: 120,
   description: 2000,
@@ -19,9 +20,14 @@ const timestampSchema = z.number().int().nonnegative();
 
 export const labelColorSchema = z.enum(["mustard", "rust", "pine", "slate", "plum"]);
 export const cardSortSchema = z.enum(["dueDate", "title", "newest", "oldest"]);
+export const boardThemeSchema = z.enum(["pegboard", "ocean", "dusk", "clay", "graphite"]);
 
 
 export const boardTitleSchema = requiredText(LIMITS.boardTitle);
+export const boardDescriptionSchema = z
+  .string()
+  .trim()
+  .max(LIMITS.boardDescription, `Max ${LIMITS.boardDescription} characters`);
 export const listTitleSchema = requiredText(LIMITS.listTitle);
 export const cardTitleSchema = requiredText(LIMITS.cardTitle);
 export const descriptionSchema = z.string().max(LIMITS.description, `Max ${LIMITS.description} characters`);
@@ -79,6 +85,8 @@ export const listSchema = z.object({
 export const boardSchema = z.object({
   id: idSchema,
   title: boardTitleSchema,
+  description: boardDescriptionSchema.optional(),
+  theme: boardThemeSchema.optional(),
   listIds: z.array(idSchema),
   createdAt: timestampSchema,
 });
@@ -94,6 +102,7 @@ export const boardStateSchema = z.object({
 export const cardDetailsFormSchema = z.object({
   title: cardTitleSchema,
   description: descriptionSchema,
+
   dueDate: z.union([z.literal(""), z.iso.date("Invalid date")]),
 });
 

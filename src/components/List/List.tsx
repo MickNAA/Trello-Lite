@@ -7,6 +7,7 @@ import { getDueStatus } from "../../utils/due";
 import { cardTitleSchema, fieldError, listTitleSchema } from "../../schemas";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
+import { useConfirm } from "../../hooks/useConfirm";
 import { Card } from "../Card/Card";
 import { InlineEditable } from "../ui/InlineEditable";
 
@@ -49,6 +50,7 @@ export function List({
   const renameList = useBoardStore((state) => state.renameList);
   const deleteList = useBoardStore((state) => state.deleteList);
   const sortCards = useBoardStore((state) => state.sortCards);
+  const confirm = useConfirm();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -77,6 +79,20 @@ export function List({
   const parsedCardTitle = cardTitleSchema.safeParse(draft);
   const cardTitleError = fieldError(cardTitleSchema, draft);
 
+  async function requestDeleteList() {
+    const total = list.cardIds.length;
+    if (total > 0) {
+      const ok = await confirm({
+        title: `Delete list "${list.title}"?`,
+        message: `${total} card${total === 1 ? "" : "s"} in this list (including archived ones) will be deleted too.`,
+        confirmLabel: "Delete list",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    deleteList(list.id);
+  }
+
   function submitNewCard() {
     if (!parsedCardTitle.success) return;
     addCard(list.id, parsedCardTitle.data);
@@ -99,10 +115,11 @@ export function List({
           value={list.title}
           onSave={(v) => renameList(list.id, v)}
           schema={listTitleSchema}
+          label="Rename list"
           className="font-display text-xs font-bold uppercase tracking-wide text-surface"
         />
         <button
-          onClick={() => deleteList(list.id)}
+          onClick={requestDeleteList}
           aria-label={`Delete list ${list.title}`}
           className="rounded-sm px-1 text-xs text-surface/40 hover:bg-line hover:text-surface"
         >

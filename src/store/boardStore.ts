@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { boardReducer, type BoardAction } from "../context/boardReducer";
 import { createSeedState } from "../utils/seed";
-import type { BoardState, CardSort, LabelColor } from "../types";
+import type { BoardState, BoardTheme, CardSort, LabelColor } from "../types";
 
 interface BoardStore extends BoardState {
   dispatch: (action: BoardAction) => void;
@@ -18,6 +18,7 @@ interface BoardStore extends BoardState {
   // actions
   addBoard: (title: string) => void;
   renameBoard: (boardId: string, title: string) => void;
+  updateBoard: (boardId: string, patch: { description?: string; theme?: BoardTheme }) => void;
   deleteBoard: (boardId: string) => void;
 
   addList: (boardId: string, title: string) => void;
@@ -64,7 +65,7 @@ function migrateLegacyStorage() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: parsed, version: 0 }));
     }
   } catch {
-    // ignore
+    // ignore corrupted storage
   }
 }
 migrateLegacyStorage();
@@ -90,7 +91,7 @@ export const useBoardStore = create<BoardStore>()(
         const state = get();
         return (state.lists[listId]?.cardIds ?? [])
           .map((id) => state.cards[id])
-          .filter((card) => card && !card.archivedAt);
+          .filter((card) => card && !card.archivedAt); // การ์ดที่ archive ไม่แสดงบนบอร์ด
       },
       getLabels: () => Object.values(get().labels),
       getArchivedCards: (boardId) => {
@@ -100,11 +101,12 @@ export const useBoardStore = create<BoardStore>()(
           .flatMap((listId) => state.lists[listId]?.cardIds ?? [])
           .map((id) => state.cards[id])
           .filter((card) => card && card.archivedAt)
-          .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+          .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)); // archive ล่าสุดอยู่บน
       },
 
       addBoard: (title) => get().dispatch({ type: "ADD_BOARD", title }),
       renameBoard: (boardId, title) => get().dispatch({ type: "RENAME_BOARD", boardId, title }),
+      updateBoard: (boardId, patch) => get().dispatch({ type: "UPDATE_BOARD", boardId, patch }),
       deleteBoard: (boardId) => get().dispatch({ type: "DELETE_BOARD", boardId }),
 
       addList: (boardId, title) => get().dispatch({ type: "ADD_LIST", boardId, title }),

@@ -2,6 +2,8 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../store/boardStore";
 import { formatFullTime, formatRelativeTime } from "../utils/time";
+import { useConfirm } from "../hooks/useConfirm";
+import { themeStyle } from "../utils/themes";
 
 export function ArchivePage() {
   const { boardId } = useParams();
@@ -11,11 +13,12 @@ export function ArchivePage() {
   const lists = useBoardStore((state) => state.lists);
   const restoreCard = useBoardStore((state) => state.restoreCard);
   const deleteCard = useBoardStore((state) => state.deleteCard);
+  const confirm = useConfirm();
 
   if (!board) return <Navigate to="/" replace />;
 
   return (
-    <div className="pegboard min-h-screen">
+    <div style={themeStyle(board.theme)} className="pegboard min-h-screen">
       <header className="flex items-center gap-4 bg-bg px-6 py-4 ring-1 ring-line/40">
         <Link
           to={`/board/${board.id}`}
@@ -50,8 +53,14 @@ export function ArchivePage() {
                     Restore
                   </button>
                   <button
-                    onClick={() => {
-                      if (confirm(`Delete "${card.title}" permanently? This can't be undone.`)) deleteCard(card.id);
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Delete "${card.title}" permanently?`,
+                        message: "This can't be undone.",
+                        confirmLabel: "Delete",
+                        danger: true,
+                      });
+                      if (ok) deleteCard(card.id);
                     }}
                     className="font-display text-[11px] font-bold uppercase text-rust hover:underline"
                   >

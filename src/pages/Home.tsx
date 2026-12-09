@@ -3,11 +3,14 @@ import { Link } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../store/boardStore";
 import { boardTitleSchema, fieldError } from "../schemas";
+import { useConfirm } from "../hooks/useConfirm";
+import { BOARD_THEMES } from "../utils/themes";
 
 export function Home() {
   const boards = useBoardStore(useShallow((state) => state.getBoards()));
   const addBoard = useBoardStore((state) => state.addBoard);
   const deleteBoard = useBoardStore((state) => state.deleteBoard);
+  const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -15,8 +18,8 @@ export function Home() {
   const error = fieldError(boardTitleSchema, draft);
 
   function submit() {
-    if (!parsed.success) return;
-    addBoard(parsed.data);
+    if (!parsed.success) return; // Enter ตอนข้อมูลไม่ผ่าน = ไม่ทำอะไร (ฟอร์มยังเปิดอยู่)
+    addBoard(parsed.data); // data ผ่าน .trim() มาแล้ว
     setDraft("");
     setCreating(false);
   }
@@ -31,14 +34,29 @@ export function Home() {
           <Link
             key={board.id}
             to={`/board/${board.id}`}
-            className="index-card group relative flex h-28 flex-col justify-between p-4 text-ink shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-shadow hover:shadow-[0_4px_12px_rgba(0,0,0,0.3)]"
+            className="index-card group relative flex h-28 flex-col justify-between overflow-hidden p-4 text-ink shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-shadow hover:shadow-[0_4px_12px_rgba(0,0,0,0.3)]"
           >
-            <span className="font-display text-sm font-bold leading-snug">{board.title}</span>
+            {/* แถบสีธีมของบอร์ดด้านซ้าย */}
+            <span
+              aria-hidden
+              className="absolute inset-y-0 left-0 w-1.5"
+              style={{ backgroundColor: BOARD_THEMES[board.theme ?? "pegboard"].line }}
+            />
+            <div className="min-w-0">
+              <span className="block truncate font-display text-sm font-bold leading-snug">{board.title}</span>
+              {board.description && <span className="mt-0.5 block truncate text-xs text-ink-soft">{board.description}</span>}
+            </div>
             <span className="text-xs text-ink-soft">{board.listIds.length} list{board.listIds.length === 1 ? "" : "s"}</span>
             <button
-              onClick={(e) => {
-                e.preventDefault();
-                if (confirm(`Delete "${board.title}"? This can't be undone.`)) deleteBoard(board.id);
+              onClick={async (e) => {
+                e.preventDefault(); // ไม่ให้คลิกทะลุไปเปิดบอร์ด (ปุ่มอยู่ใน <Link>)
+                const ok = await confirm({
+                  title: `Delete "${board.title}"?`,
+                  message: "All lists and cards on this board will be deleted. This can't be undone.",
+                  confirmLabel: "Delete board",
+                  danger: true,
+                });
+                if (ok) deleteBoard(board.id);
               }}
               aria-label={`Delete ${board.title}`}
               className="absolute right-2 top-2 hidden rounded-sm px-1.5 py-0.5 text-xs text-ink-soft hover:bg-surface-2 group-hover:block"

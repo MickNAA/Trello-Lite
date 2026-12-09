@@ -1,9 +1,10 @@
 import { nanoid } from "nanoid";
-import type { BoardState, Card, CardSort, LabelColor } from "../types";
+import type { BoardState, BoardTheme, Card, CardSort, LabelColor } from "../types";
 import { insertAt, reorder } from "../utils/reorder";
 
 const MAX_ACTIVITY = 50;
 
+// เติมบันทึกกิจกรรม 1 รายการลงการ์ด (pure: คืนการ์ดใหม่ ไม่แก้ของเดิม) เก็บแค่ 50 รายการล่าสุด
 function withActivity(card: Card, text: string): Card {
   const entry = { id: nanoid(), text, createdAt: Date.now() };
   const activity = [...(card.activity ?? []), entry].slice(-MAX_ACTIVITY);
@@ -13,6 +14,7 @@ function withActivity(card: Card, text: string): Card {
 export type BoardAction =
   | { type: "ADD_BOARD"; title: string }
   | { type: "RENAME_BOARD"; boardId: string; title: string }
+  | { type: "UPDATE_BOARD"; boardId: string; patch: { description?: string; theme?: BoardTheme } }
   | { type: "DELETE_BOARD"; boardId: string }
   | { type: "ADD_LIST"; boardId: string; title: string }
   | { type: "RENAME_LIST"; listId: string; title: string }
@@ -38,13 +40,16 @@ export type BoardAction =
   | { type: "BULK_MOVE_CARDS"; cardIds: string[]; toListId: string }
   | { type: "BULK_DELETE_CARDS"; cardIds: string[] };
 
+// ตัวเปรียบเทียบสำหรับ Array.sort: คืนค่าลบ = a มาก่อน, บวก = b มาก่อน, 0 = เท่ากัน
 const CARD_COMPARATORS: Record<CardSort, (a: Card, b: Card) => number> = {
+  // การ์ดที่ไม่มี due date ไปอยู่ท้ายสุดเสมอ
   dueDate: (a, b) => {
     if (!a.dueDate && !b.dueDate) return 0;
     if (!a.dueDate) return 1;
     if (!b.dueDate) return -1;
     return a.dueDate.slice(0, 10).localeCompare(b.dueDate.slice(0, 10));
   },
+  // numeric: true ทำให้ "Task 2" มาก่อน "Task 10", sensitivity: base ไม่สนตัวพิมพ์เล็ก/ใหญ่
   title: (a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }),
   newest: (a, b) => b.createdAt - a.createdAt,
   oldest: (a, b) => a.createdAt - b.createdAt,
@@ -71,6 +76,15 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         ...state,
         boards: { ...state.boards, [board.id]: { ...board, title: action.title } },
       };
+    }
+
+    case "UPDATE_BOARD": {
+      const board = state.boards[action.boardId];
+      if (!board) return state;
+      const updated = { ...board, ...action.patch };
+      // คำอธิบายว่าง = ลบฟิลด์ทิ้ง (ไม่เก็บ "" ไว้ใน localStorage) — delete บน copy จึงไม่แตะ state เดิม
+      if (updated.description === "") delete updated.description;
+      return { ...state, boards: { ...state.boards, [board.id]: updated } };
     }
 
     case "DELETE_BOARD": {
@@ -156,6 +170,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       if (!card) return state;
       let updated: Card = { ...card, ...action.patch };
 
+      // บันทึกเฉพาะสิ่งที่เปลี่ยนจริง (ฟอร์มบางช่องยิง update ทุกครั้งที่ blur แม้ค่าเท่าเดิม)
       if (action.patch.title !== undefined && action.patch.title !== card.title) {
         updated = withActivity(updated, `Renamed to "${action.patch.title}"`);
       }
@@ -205,6 +220,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
           ? insertAt(fromCardIds, action.cardId, action.toIndex)
           : insertAt(toList.cardIds, action.cardId, action.toIndex);
 
+      // ย้ายข้ามลิสต์เท่านั้นถึงจะบันทึก (จัดลำดับใน list เดิมไม่นับ)
       const moved = { ...card, listId: toList.id };
       const nextCard =
         action.fromListId === action.toListId
@@ -291,6 +307,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
     case "ARCHIVE_CARD": {
       const card = state.cards[action.cardId];
       if (!card || card.archivedAt) return state;
+      // ไม่เอา id ออกจาก list.cardIds: การ์ดยังอยู่ตำแหน่งเดิม แค่ถูกซ่อน restore แล้วกลับที่เดิมพอดี
       const updated = withActivity({ ...card, archivedAt: Date.now() }, "Archived this card");
       return { ...state, cards: { ...state.cards, [card.id]: updated } };
     }
@@ -310,6 +327,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       if (!list) return state;
 
       const id = nanoid();
+      // คัดลอกเฉพาะ "เนื้อหา" ของการ์ด: comments, activity และสถานะ archive เป็นประวัติของใบเดิม ไม่คัดลอก
       const copy = withActivity(
         {
           id,
@@ -319,13 +337,14 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
           dueDate: card.dueDate,
           cover: card.cover,
           labelIds: [...card.labelIds],
-          //checklist ต้องได้ id ใหม่ทุก item ไม่งั้นติ๊กใบหนึ่งแล้ว key ชนกับอีกใบ
+          // checklist ต้องได้ id ใหม่ทุก item ไม่งั้นติ๊กใบหนึ่งแล้ว key ชนกับอีกใบ
           checklist: card.checklist?.map((item) => ({ ...item, id: nanoid() })),
           createdAt: Date.now(),
         },
         `Copied from "${card.title}"`
       );
 
+      // วางต่อจากใบต้นฉบับทันที
       const index = list.cardIds.indexOf(card.id);
       const cardIds = insertAt(list.cardIds, id, index + 1);
 
@@ -349,6 +368,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       const list = state.lists[action.listId];
       if (!list) return state;
       const compare = CARD_COMPARATORS[action.by];
+      // .sort() แก้ array เดิม จึงต้อง copy ก่อนด้วย [...] (immutable)
       const cardIds = [...list.cardIds].sort((idA, idB) => {
         const a = state.cards[idA];
         const b = state.cards[idB];
@@ -362,13 +382,14 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       const toList = state.lists[action.toListId];
       if (!toList) return state;
 
+      // copy ทั้ง 2 map ครั้งเดียว แล้วแก้ใน copy ได้อย่างปลอดภัย (ของเดิมใน state ไม่ถูกแตะ)
       const lists = { ...state.lists };
       const cards = { ...state.cards };
       const movedIds: string[] = [];
 
       for (const cardId of action.cardIds) {
         const card = cards[cardId];
-        if (!card || card.listId === toList.id) continue;
+        if (!card || card.listId === toList.id) continue; // อยู่ลิสต์ปลายทางแล้ว ไม่ต้องย้าย
         const fromList = lists[card.listId];
         if (fromList) {
           lists[fromList.id] = { ...fromList, cardIds: fromList.cardIds.filter((id) => id !== cardId) };
@@ -381,12 +402,13 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       }
 
       if (movedIds.length === 0) return state;
+      // ต่อท้ายลิสต์ปลายทาง (อ่านจาก lists ที่แก้แล้ว เผื่อมีการเปลี่ยนในลูปด้านบน)
       lists[toList.id] = { ...lists[toList.id], cardIds: [...lists[toList.id].cardIds, ...movedIds] };
       return { ...state, lists, cards };
     }
 
     case "BULK_DELETE_CARDS": {
-      const toDelete = new Set(action.cardIds);
+      const toDelete = new Set(action.cardIds); // Set.has() เร็วกว่า array.includes() เมื่อมีหลายใบ
       const cards = { ...state.cards };
       const lists = { ...state.lists };
       const touchedLists = new Set<string>();
@@ -395,7 +417,7 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
         const card = cards[cardId];
         if (!card) continue;
         touchedLists.add(card.listId);
-        delete cards[cardId];
+        delete cards[cardId]; // ลบจาก copy ไม่ใช่จาก state.cards
       }
       for (const listId of touchedLists) {
         const list = lists[listId];

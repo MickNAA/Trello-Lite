@@ -8,9 +8,18 @@ interface InlineEditableProps {
   as?: "input" | "textarea";
   placeholder?: string;
   schema?: z.ZodType<string, string>;
+  label?: string; // ใช้เป็น aria-label และ tooltip เช่น "Rename board"
 }
 
-export function InlineEditable({ value, onSave, className = "", as = "input", placeholder, schema }: InlineEditableProps) {
+export function InlineEditable({
+  value,
+  onSave,
+  className = "",
+  as = "input",
+  placeholder,
+  schema,
+  label = "Click to edit",
+}: InlineEditableProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
@@ -21,7 +30,7 @@ export function InlineEditable({ value, onSave, className = "", as = "input", pl
       const result = schema.safeParse(draft);
       next = result.success ? result.data : null;
     } else {
-      next = draft.trim() || null;
+      next = draft.trim() || null; // ไม่มี schema: กฎเดิมคือห้ามว่าง
     }
 
     if (next !== null && next !== value) onSave(next);
@@ -30,10 +39,11 @@ export function InlineEditable({ value, onSave, className = "", as = "input", pl
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === "Enter" && as === "input") {
+    if (e.key === "Enter" && (as === "input" || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       commit();
     } else if (e.key === "Escape") {
+      e.stopPropagation(); // ยกเลิกการแก้ไขอย่างเดียว ไม่ให้ Esc ไปทำอย่างอื่นต่อ
       setDraft(value);
       setEditing(false);
     }
@@ -43,14 +53,16 @@ export function InlineEditable({ value, onSave, className = "", as = "input", pl
     return (
       <button
         type="button"
+        title={label}
+        aria-label={value ? `${label}: ${value}` : label}
         onClick={() => {
           setDraft(value);
           setEditing(true);
           requestAnimationFrame(() => ref.current?.focus());
         }}
-        className={`text-left ${className}`}
+        className={`rounded-sm text-left hover:bg-white/5 ${className}`}
       >
-        {value || <span className="text-ink-soft italic">{placeholder}</span>}
+        {value || <span className="italic opacity-50">{placeholder}</span>}
       </button>
     );
   }
@@ -65,7 +77,8 @@ export function InlineEditable({ value, onSave, className = "", as = "input", pl
       onBlur={commit}
       onKeyDown={handleKeyDown}
       placeholder={placeholder}
-      className={`w-full resize-none rounded-sm border border-accent bg-white/60 px-1 py-0.5 outline-none ${className}`}
+      rows={as === "textarea" ? 3 : undefined}
+      className={`w-full resize-none rounded-sm border border-accent bg-white/90 px-1 py-0.5 text-ink outline-none ${className}`}
     />
   );
 }
