@@ -15,6 +15,7 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
 import { useConfirm } from "../../hooks/useConfirm";
+import { useToast } from "../../hooks/useToast";
 import { LabelPill } from "../ui/LabelPill";
 import { ProgressBar } from "../ui/ProgressBar";
 import { formatFullTime, formatRelativeTime } from "../../utils/time";
@@ -49,20 +50,21 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
   const deleteChecklistItem = useBoardStore((state) => state.deleteChecklistItem);
   const addComment = useBoardStore((state) => state.addComment);
   const deleteComment = useBoardStore((state) => state.deleteComment);
+  const restoreCard = useBoardStore((state) => state.restoreCard);
+  const undoDelete = useBoardStore((state) => state.undoDelete);
   const confirm = useConfirm();
+  const toast = useToast();
 
   const [addingLabel, setAddingLabel] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
 
-  // ===== ฟอร์ม 1: รายละเอียดการ์ด (title / description / due date) บันทึกพร้อมกันด้วยปุ่ม Save
   const details = useForm<CardDetailsForm>({
-    resolver: zodResolver(cardDetailsFormSchema), // Zod ตรวจแทนกฎใน register
+    resolver: zodResolver(cardDetailsFormSchema),
     defaultValues: toDetails(card),
-    mode: "onChange", // ตรวจทุกครั้งที่พิมพ์ → แสดง error ทันที และ isValid อัปเดตตลอด
+    mode: "onChange",
   });
   const { isDirty: detailsDirty, isValid: detailsValid, errors: detailsErrors } = details.formState;
 
-  // values ที่ได้ผ่าน schema มาแล้ว: title ถูก .trim() ให้แล้ว ไม่ต้อง trim เอง
   function saveDetails(values: CardDetailsForm) {
     updateCard(card.id, {
       title: values.title,
@@ -70,15 +72,15 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
       dueDate: values.dueDate || undefined,
     });
     details.reset(values);
+    toast.success("Changes saved");
   }
 
-  // ===== ฟอร์ม 2: สร้าง label ใหม่
   const labelForm = useForm<LabelForm>({
     resolver: zodResolver(labelFormSchema),
     defaultValues: { name: "", color: "mustard" },
     mode: "onChange",
   });
-  const selectedLabelColor = labelForm.watch("color"); // watch = อ่านค่าปัจจุบันแบบ re-render ตาม
+  const selectedLabelColor = labelForm.watch("color");
 
   function closeLabelForm() {
     labelForm.reset();
@@ -90,7 +92,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
     closeLabelForm();
   }
 
-  // ===== ฟอร์ม 3: เพิ่ม checklist item
   const itemForm = useForm<ChecklistItemForm>({
     resolver: zodResolver(checklistItemFormSchema),
     defaultValues: { text: "" },
@@ -99,10 +100,9 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
 
   function submitItem(values: ChecklistItemForm) {
     addChecklistItem(card.id, values.text);
-    itemForm.reset(); // ล้างช่องและสถานะ error/dirty ในคำสั่งเดียว
+    itemForm.reset();
   }
 
-  // ===== ฟอร์ม 4: คอมเมนต์
   const commentForm = useForm<CommentForm>({
     resolver: zodResolver(commentFormSchema),
     defaultValues: { text: "" },
@@ -114,7 +114,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
     commentForm.reset();
   }
 
-  // ===== ปิดโมดัล: ถ้ายังไม่ได้ Save ให้ถามก่อน (async เพราะต้อง "รอ" คำตอบจาก dialog)
   async function requestClose() {
     if (detailsDirty) {
       const discard = await confirm({
@@ -137,12 +136,14 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
       danger: true,
     });
     if (!ok) return;
-    deleteCard(card.id);
+    const title = card.title;
+    const recordId = deleteCard(card.id);
     onClose();
+    if (recordId) {
+      toast.show({ message: `Deleted "${title}"`, action: { label: "Undo", onClick: () => undoDelete(recordId) } });
+    }
   }
 
-  // listener ของ Esc ผูกครั้งเดียว จึงเก็บ requestClose ตัวล่าสุด (ที่เห็น isDirty ล่าสุด) ไว้ใน ref
-  // pattern เดียวกับ handlerRef ใน useHotkey
   const requestCloseRef = useRef(requestClose);
   useEffect(() => {
     requestCloseRef.current = requestClose;
@@ -156,7 +157,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // derived state
   const checklist = card.checklist ?? [];
   const doneCount = checklist.filter((item) => item.done).length;
   const comments = [...(card.comments ?? [])].reverse();
@@ -174,7 +174,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
       >
         {card.cover && <div aria-hidden className={`-mx-6 -mt-5 mb-4 h-12 ${COLOR_BG[card.cover]}`} />}
 
-        {/* ===== ฟอร์ม 1: handleSubmit จะเรียก saveDetails ก็ต่อเมื่อผ่าน validation ทุกช่อง */}
         <form onSubmit={details.handleSubmit(saveDetails)}>
           <div className="flex items-start justify-between gap-4">
             <div className="w-full">
@@ -219,7 +218,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
             {detailsErrors.description && <p className={ERROR_TEXT}>{detailsErrors.description.message}</p>}
           </div>
 
-          {/* แถบบันทึกโผล่เฉพาะเมื่อมีการแก้ (isDirty) */}
           {detailsDirty && (
             <div className="mt-2 flex items-center gap-3">
               <button type="submit" disabled={!detailsValid} className={PRIMARY_BTN}>
@@ -237,7 +235,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           )}
         </form>
 
-        {/* ===== Labels */}
         <div className="mt-4">
           <p className={SECTION_TITLE}>Labels</p>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -288,7 +285,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
                     role="radio"
                     aria-checked={selectedLabelColor === c}
                     aria-label={c}
-                    // setValue = เขียนค่าลงฟอร์มจากโค้ด (สำหรับ UI ที่ไม่ใช่ input มาตรฐาน)
                     onClick={() => labelForm.setValue("color", c)}
                     className={`h-5 w-5 rounded-full ring-2 ${COLOR_BG[c]} ${
                       selectedLabelColor === c ? "ring-ink" : "ring-transparent"
@@ -309,7 +305,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           )}
         </div>
 
-        {/* ===== Cover (ปุ่มกดแล้วบันทึกทันที ไม่ใช่ฟอร์ม) */}
         <div className="mt-4">
           <p className={SECTION_TITLE}>Cover</p>
           <div className="flex items-center gap-1.5">
@@ -337,7 +332,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           </div>
         </div>
 
-        {/* ===== Checklist */}
         <div className="mt-4">
           <div className="mb-1 flex items-center justify-between">
             <p className="font-display text-[11px] font-bold uppercase tracking-wide text-ink-soft">Checklist</p>
@@ -385,7 +379,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           {itemForm.formState.errors.text && <p className={ERROR_TEXT}>{itemForm.formState.errors.text.message}</p>}
         </div>
 
-        {/* ===== Comments */}
         <div className="mt-4">
           <p className={SECTION_TITLE}>Comments{comments.length > 0 ? ` (${comments.length})` : ""}</p>
           <form onSubmit={commentForm.handleSubmit(submitComment)}>
@@ -431,7 +424,6 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           </ul>
         </div>
 
-        {/* ===== Activity */}
         {activity.length > 0 && (
           <div className="mt-4">
             <p className={SECTION_TITLE}>Activity</p>
@@ -461,8 +453,10 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
           <button
             type="button"
             onClick={() => {
-              archiveCard(card.id);
+              const cardId = card.id;
+              archiveCard(cardId);
               onClose();
+              toast.show({ message: `Archived "${card.title}"`, action: { label: "Undo", onClick: () => restoreCard(cardId) } });
             }}
             className="rounded-sm bg-surface-2 px-2 py-1 font-display text-xs font-bold uppercase tracking-wide text-ink-soft hover:bg-line/20"
           >
@@ -473,6 +467,7 @@ export function CardDetailModal({ card, onClose }: { card: Card; onClose: () => 
             onClick={() => {
               duplicateCard(card.id);
               onClose();
+              toast.success(`Duplicated "${card.title}"`);
             }}
             className="rounded-sm bg-surface-2 px-2 py-1 font-display text-xs font-bold uppercase tracking-wide text-ink-soft hover:bg-line/20"
           >

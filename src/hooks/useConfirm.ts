@@ -3,8 +3,8 @@ import { createContext, useContext } from "react";
 export interface ConfirmOptions {
   title: string;
   message?: string;
-  confirmLabel?: string; // ค่าเริ่มต้น "Confirm"
-  cancelLabel?: string; // ค่าเริ่มต้น "Cancel"
+  confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean; 
 }
 

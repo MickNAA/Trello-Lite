@@ -11,7 +11,6 @@ export function BoardPage() {
   const board = useBoardStore((state) => (boardId ? state.getBoard(boardId) : undefined));
   const renameBoard = useBoardStore((state) => state.renameBoard);
   const updateBoard = useBoardStore((state) => state.updateBoard);
-  // นับเป็น number ตรงๆ: selector คืนค่า primitive จึงไม่ต้องใช้ useShallow
   const archivedCount = useBoardStore((state) => (boardId ? state.getArchivedCards(boardId).length : 0));
 
   if (!board) return <Navigate to="/" replace />;
@@ -19,7 +18,6 @@ export function BoardPage() {
   const currentTheme = board.theme ?? "pegboard";
 
   return (
-    // style เขียนทับ CSS variable ของสี → ทุกอย่างข้างในเปลี่ยนตามธีมของบอร์ดนี้
     <div style={themeStyle(currentTheme)} className="min-h-screen bg-bg">
       <header className="flex items-start gap-4 bg-bg px-6 py-4 ring-1 ring-line/40">
         <Link

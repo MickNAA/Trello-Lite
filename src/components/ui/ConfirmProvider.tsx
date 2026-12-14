@@ -16,7 +16,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     return new Promise<boolean>((resolve) => {
       returnFocusRef.current = document.activeElement as HTMLElement | null;
       setPending((prev) => {
-        prev?.resolve(false); // มี dialog ค้างอยู่ก่อน → ถือว่ายกเลิกอันเก่า
+        prev?.resolve(false);
         return { options, resolve };
       });
     });

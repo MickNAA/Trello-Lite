@@ -8,6 +8,7 @@ import { cardTitleSchema, fieldError, listTitleSchema } from "../../schemas";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
 import { useConfirm } from "../../hooks/useConfirm";
+import { useToast } from "../../hooks/useToast";
 import { Card } from "../Card/Card";
 import { InlineEditable } from "../ui/InlineEditable";
 
@@ -50,7 +51,9 @@ export function List({
   const renameList = useBoardStore((state) => state.renameList);
   const deleteList = useBoardStore((state) => state.deleteList);
   const sortCards = useBoardStore((state) => state.sortCards);
+  const undoDelete = useBoardStore((state) => state.undoDelete);
   const confirm = useConfirm();
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -90,7 +93,13 @@ export function List({
       });
       if (!ok) return;
     }
-    deleteList(list.id);
+    const recordId = deleteList(list.id);
+    if (recordId) {
+      toast.show({
+        message: `Deleted list "${list.title}"`,
+        action: { label: "Undo", onClick: () => undoDelete(recordId) },
+      });
+    }
   }
 
   function submitNewCard() {

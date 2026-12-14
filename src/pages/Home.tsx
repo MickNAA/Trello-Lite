@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../store/boardStore";
 import { boardTitleSchema, fieldError } from "../schemas";
 import { useConfirm } from "../hooks/useConfirm";
+import { useToast } from "../hooks/useToast";
 import { BOARD_THEMES } from "../utils/themes";
 
 export function Home() {
@@ -11,6 +12,7 @@ export function Home() {
   const addBoard = useBoardStore((state) => state.addBoard);
   const deleteBoard = useBoardStore((state) => state.deleteBoard);
   const confirm = useConfirm();
+  const toast = useToast();
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -18,8 +20,9 @@ export function Home() {
   const error = fieldError(boardTitleSchema, draft);
 
   function submit() {
-    if (!parsed.success) return; // Enter ตอนข้อมูลไม่ผ่าน = ไม่ทำอะไร (ฟอร์มยังเปิดอยู่)
-    addBoard(parsed.data); // data ผ่าน .trim() มาแล้ว
+    if (!parsed.success) return;
+    addBoard(parsed.data);
+    toast.success(`Created board "${parsed.data}"`);
     setDraft("");
     setCreating(false);
   }
@@ -36,7 +39,6 @@ export function Home() {
             to={`/board/${board.id}`}
             className="index-card group relative flex h-28 flex-col justify-between overflow-hidden p-4 text-ink shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-shadow hover:shadow-[0_4px_12px_rgba(0,0,0,0.3)]"
           >
-            {/* แถบสีธีมของบอร์ดด้านซ้าย */}
             <span
               aria-hidden
               className="absolute inset-y-0 left-0 w-1.5"
@@ -49,14 +51,16 @@ export function Home() {
             <span className="text-xs text-ink-soft">{board.listIds.length} list{board.listIds.length === 1 ? "" : "s"}</span>
             <button
               onClick={async (e) => {
-                e.preventDefault(); // ไม่ให้คลิกทะลุไปเปิดบอร์ด (ปุ่มอยู่ใน <Link>)
+                e.preventDefault();
                 const ok = await confirm({
                   title: `Delete "${board.title}"?`,
                   message: "All lists and cards on this board will be deleted. This can't be undone.",
                   confirmLabel: "Delete board",
                   danger: true,
                 });
-                if (ok) deleteBoard(board.id);
+                if (!ok) return;
+                deleteBoard(board.id);
+                toast.show(`Deleted board "${board.title}"`);
               }}
               aria-label={`Delete ${board.title}`}
               className="absolute right-2 top-2 hidden rounded-sm px-1.5 py-0.5 text-xs text-ink-soft hover:bg-surface-2 group-hover:block"

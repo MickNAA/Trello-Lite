@@ -21,25 +21,27 @@ import { LabelPill } from "../ui/LabelPill";
 import { CardDetailModal } from "../Card/CardDetailModal";
 import { useHotkey } from "../../hooks/useHotkey";
 import { useConfirm } from "../../hooks/useConfirm";
+import { useToast } from "../../hooks/useToast";
+import { undoMessage } from "../../context/boardReducer";
 import { fieldError, listTitleSchema } from "../../schemas";
 
 export function Board({ board }: { board: BoardType }) {
-  // selector ที่คำนวณ array (ผ่านฟังก์ชันสำเร็จรูปใน store)
   const lists = useBoardStore(useShallow((state) => state.getLists(board.id)));
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
 
-  // selector ที่ดึง record ดิบๆ — ใช้แทนที่ `state.lists` / `state.cards` เดิมจาก Context
   const listsById = useBoardStore((state) => state.lists);
   const cardsById = useBoardStore((state) => state.cards);
 
-  // action functions
   const addList = useBoardStore((state) => state.addList);
   const reorderLists = useBoardStore((state) => state.reorderLists);
   const reorderCards = useBoardStore((state) => state.reorderCards);
   const moveCard = useBoardStore((state) => state.moveCard);
   const bulkMoveCards = useBoardStore((state) => state.bulkMoveCards);
   const bulkDeleteCards = useBoardStore((state) => state.bulkDeleteCards);
+  const undoDelete = useBoardStore((state) => state.undoDelete);
+  const undoLastDelete = useBoardStore((state) => state.undoLastDelete);
   const confirm = useConfirm();
+  const toast = useToast();
 
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -61,8 +63,10 @@ export function Board({ board }: { board: BoardType }) {
   }
 
   function moveSelected(toListId: string) {
+    const n = selectedIds.length;
     bulkMoveCards(selectedIds, toListId);
     clearSelection();
+    toast.success(`Moved ${n} card${n === 1 ? "" : "s"} to "${listsById[toListId]?.title ?? "list"}"`);
   }
 
   async function deleteSelected() {
@@ -74,8 +78,14 @@ export function Board({ board }: { board: BoardType }) {
       danger: true,
     });
     if (!ok) return;
-    bulkDeleteCards(selectedIds);
+    const recordId = bulkDeleteCards(selectedIds);
     clearSelection();
+    if (recordId) {
+      toast.show({
+        message: `Deleted ${n} card${n === 1 ? "" : "s"}`,
+        action: { label: "Undo", onClick: () => undoDelete(recordId) },
+      });
+    }
   }
 
   const modalOpen = openCardId !== null;
@@ -99,6 +109,17 @@ export function Board({ board }: { board: BoardType }) {
   );
 
   useHotkey("Escape", clearSelection, { enabled: !modalOpen && selectedIds.length > 0 });
+
+  useHotkey(
+    "z",
+    (e) => {
+      e.preventDefault();
+      const record = undoLastDelete();
+      if (record) toast.success(undoMessage(record));
+      else toast.show("Nothing to undo");
+    },
+    { enabled: !modalOpen, mod: true }
+  );
 
   function toggleLabelFilter(labelId: string) {
     setLabelFilter((prev) =>

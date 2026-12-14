@@ -4,8 +4,8 @@ import type { BoardTheme } from "../types";
 interface ThemeColors {
   label: string;
   bg: string; 
-  bgSoft: string; // พื้นหลังลิสต์
-  line: string; // เส้นขอบ
+  bgSoft: string;
+  line: string;
 }
 
 export const BOARD_THEMES: Record<BoardTheme, ThemeColors> = {

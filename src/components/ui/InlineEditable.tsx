@@ -8,7 +8,7 @@ interface InlineEditableProps {
   as?: "input" | "textarea";
   placeholder?: string;
   schema?: z.ZodType<string, string>;
-  label?: string; // ใช้เป็น aria-label และ tooltip เช่น "Rename board"
+  label?: string;
 }
 
 export function InlineEditable({
@@ -30,7 +30,7 @@ export function InlineEditable({
       const result = schema.safeParse(draft);
       next = result.success ? result.data : null;
     } else {
-      next = draft.trim() || null; // ไม่มี schema: กฎเดิมคือห้ามว่าง
+      next = draft.trim() || null;
     }
 
     if (next !== null && next !== value) onSave(next);
@@ -43,7 +43,7 @@ export function InlineEditable({
       e.preventDefault();
       commit();
     } else if (e.key === "Escape") {
-      e.stopPropagation(); // ยกเลิกการแก้ไขอย่างเดียว ไม่ให้ Esc ไปทำอย่างอื่นต่อ
+      e.stopPropagation();
       setDraft(value);
       setEditing(false);
     }

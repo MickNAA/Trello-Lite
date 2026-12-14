@@ -65,7 +65,7 @@ export function Card({ card, labels, onOpen, selected = false, onToggleSelect }:
       {onToggleSelect && (
         <button
           onClick={(e) => {
-            e.stopPropagation(); // ไม่ให้คลิกทะลุไปเปิดการ์ด
+            e.stopPropagation();
             onToggleSelect();
           }}
           aria-label={selected ? `Deselect ${card.title}` : `Select ${card.title}`}

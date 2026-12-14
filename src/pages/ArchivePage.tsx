@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../store/boardStore";
 import { formatFullTime, formatRelativeTime } from "../utils/time";
 import { useConfirm } from "../hooks/useConfirm";
+import { useToast } from "../hooks/useToast";
 import { themeStyle } from "../utils/themes";
 
 export function ArchivePage() {
@@ -13,7 +14,9 @@ export function ArchivePage() {
   const lists = useBoardStore((state) => state.lists);
   const restoreCard = useBoardStore((state) => state.restoreCard);
   const deleteCard = useBoardStore((state) => state.deleteCard);
+  const undoDelete = useBoardStore((state) => state.undoDelete);
   const confirm = useConfirm();
+  const toast = useToast();
 
   if (!board) return <Navigate to="/" replace />;
 
@@ -47,7 +50,10 @@ export function ArchivePage() {
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <button
-                    onClick={() => restoreCard(card.id)}
+                    onClick={() => {
+                      restoreCard(card.id);
+                      toast.success(`Restored "${card.title}"`);
+                    }}
                     className="rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink"
                   >
                     Restore
@@ -60,7 +66,14 @@ export function ArchivePage() {
                         confirmLabel: "Delete",
                         danger: true,
                       });
-                      if (ok) deleteCard(card.id);
+                      if (!ok) return;
+                      const recordId = deleteCard(card.id);
+                      if (recordId) {
+                        toast.show({
+                          message: `Deleted "${card.title}"`,
+                          action: { label: "Undo", onClick: () => undoDelete(recordId) },
+                        });
+                      }
                     }}
                     className="font-display text-[11px] font-bold uppercase text-rust hover:underline"
                   >
