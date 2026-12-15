@@ -40,6 +40,8 @@ export function undoMessage(record: DeletedRecord): string {
   return `Restored ${n} card${n === 1 ? "" : "s"}`;
 }
 
+export type ListPatch = { wipLimit?: number | undefined; collapsed?: boolean };
+
 export type BoardAction =
   | { type: "ADD_BOARD"; title: string }
   | { type: "RENAME_BOARD"; boardId: string; title: string }
@@ -47,6 +49,7 @@ export type BoardAction =
   | { type: "DELETE_BOARD"; boardId: string }
   | { type: "ADD_LIST"; boardId: string; title: string }
   | { type: "RENAME_LIST"; listId: string; title: string }
+  | { type: "UPDATE_LIST"; listId: string; patch: ListPatch }
   | { type: "DELETE_LIST"; listId: string }
   | { type: "REORDER_LISTS"; boardId: string; startIndex: number; endIndex: number }
   | { type: "ADD_CARD"; listId: string; title: string }
@@ -150,6 +153,16 @@ export function boardReducer(state: BoardState, action: BoardAction): BoardState
       const list = state.lists[action.listId];
       if (!list) return state;
       return { ...state, lists: { ...state.lists, [list.id]: { ...list, title: action.title } } };
+    }
+
+    case "UPDATE_LIST": {
+      const list = state.lists[action.listId];
+      if (!list) return state;
+      const updated = { ...list, ...action.patch };
+      if (updated.wipLimit === undefined) delete updated.wipLimit;
+      if (!updated.collapsed) delete updated.collapsed;
+      if (updated.wipLimit === list.wipLimit && updated.collapsed === list.collapsed) return state;
+      return { ...state, lists: { ...state.lists, [list.id]: updated } };
     }
 
     case "DELETE_LIST": {

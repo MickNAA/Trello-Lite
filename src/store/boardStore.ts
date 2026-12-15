@@ -7,6 +7,7 @@ import {
   snapshotList,
   type BoardAction,
   type DeletedRecord,
+  type ListPatch,
 } from "../context/boardReducer";
 import { createSeedState } from "../utils/seed";
 import { sanitizeState } from "./sanitizeState";
@@ -35,6 +36,7 @@ interface BoardStore extends BoardState {
 
   addList: (boardId: string, title: string) => void;
   renameList: (listId: string, title: string) => void;
+  updateList: (listId: string, patch: ListPatch) => void;
   deleteList: (listId: string) => string | null;
   reorderLists: (boardId: string, startIndex: number, endIndex: number) => void;
 
@@ -150,6 +152,7 @@ export const useBoardStore = create<BoardStore>()(
 
         addList: (boardId, title) => get().dispatch({ type: "ADD_LIST", boardId, title }),
         renameList: (listId, title) => get().dispatch({ type: "RENAME_LIST", listId, title }),
+        updateList: (listId, patch) => get().dispatch({ type: "UPDATE_LIST", listId, patch }),
         deleteList: (listId) => {
           const snap = snapshotList(get(), listId);
           if (!snap) return null;

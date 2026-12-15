@@ -4,7 +4,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities";
 import type { CardSort, List as ListType } from "../../types";
 import { getDueStatus } from "../../utils/due";
-import { cardTitleSchema, fieldError, listTitleSchema } from "../../schemas";
+import { cardTitleSchema, fieldError, listTitleSchema, wipLimitInputSchema } from "../../schemas";
 import { useShallow } from "zustand/react/shallow";
 import { useBoardStore } from "../../store/boardStore";
 import { useConfirm } from "../../hooks/useConfirm";
@@ -49,6 +49,7 @@ export function List({
   const labels = useBoardStore(useShallow((state) => state.getLabels()));
   const addCard = useBoardStore((state) => state.addCard);
   const renameList = useBoardStore((state) => state.renameList);
+  const updateList = useBoardStore((state) => state.updateList);
   const deleteList = useBoardStore((state) => state.deleteList);
   const sortCards = useBoardStore((state) => state.sortCards);
   const undoDelete = useBoardStore((state) => state.undoDelete);
@@ -56,10 +57,14 @@ export function List({
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
+  const [editingWip, setEditingWip] = useState(false);
+  const [wipDraft, setWipDraft] = useState("");
 
   useEffect(() => {
-    if (addCardRequest?.listId === list.id) setAdding(true);
-  }, [addCardRequest, list.id]);
+    if (addCardRequest?.listId !== list.id) return;
+    updateList(list.id, { collapsed: false });
+    setAdding(true);
+  }, [addCardRequest, list.id, updateList]);
 
   const selecting = selectedIds.length > 0;
 
@@ -78,6 +83,25 @@ export function List({
     const matchesDue = !overdueOnly || (card.dueDate !== undefined && getDueStatus(card.dueDate) === "overdue");
     return matchesText && matchesLabel && matchesDue;
   });
+
+  const limit = list.wipLimit;
+  const overLimit = limit !== undefined && cards.length > limit;
+  const atLimit = limit !== undefined && cards.length >= limit;
+  const countLabel = limit !== undefined ? `${cards.length}/${limit}` : String(cards.length);
+
+  const parsedWip = wipLimitInputSchema.safeParse(wipDraft);
+  const wipError = parsedWip.success ? null : parsedWip.error.issues[0].message;
+
+  function openWipEditor() {
+    setWipDraft(limit !== undefined ? String(limit) : "");
+    setEditingWip(true);
+  }
+
+  function saveWip() {
+    if (!parsedWip.success) return;
+    updateList(list.id, { wipLimit: parsedWip.data });
+    setEditingWip(false);
+  }
 
   const parsedCardTitle = cardTitleSchema.safeParse(draft);
   const cardTitleError = fieldError(cardTitleSchema, draft);
@@ -107,34 +131,145 @@ export function List({
     addCard(list.id, parsedCardTitle.data);
     setDraft("");
     setAdding(false);
+    const count = cards.length + 1;
+    if (limit !== undefined && count > limit) {
+      toast.error(`"${list.title}" is over its WIP limit (${count}/${limit})`);
+    }
+  }
+
+  const countBadge = (
+    <span
+      title={limit !== undefined ? `WIP limit: ${limit}` : undefined}
+      className={`rounded-sm px-1.5 font-display text-[10px] font-bold ${
+        overLimit ? "bg-rust text-surface" : atLimit ? "bg-accent text-ink" : "text-surface/40"
+      }`}
+    >
+      {countLabel}
+    </span>
+  );
+
+  if (list.collapsed) {
+    return (
+      <div
+        ref={setNodeRef}
+        style={style}
+        className={`flex w-10 shrink-0 flex-col items-center gap-2 self-stretch rounded-md bg-bg-soft/80 py-2 ring-1 ${
+          overLimit ? "ring-rust" : "ring-line/50"
+        } ${isDragging ? "opacity-40" : ""}`}
+      >
+        <button
+          onClick={() => updateList(list.id, { collapsed: false })}
+          aria-label={`Expand list ${list.title}`}
+          aria-expanded={false}
+          className="rounded-sm px-1 text-xs text-surface/50 hover:bg-line hover:text-surface"
+        >
+          »
+        </button>
+        {countBadge}
+        <div
+          {...attributes}
+          {...listeners}
+          className="flex-1 cursor-grab font-display text-xs font-bold uppercase tracking-wide text-surface [writing-mode:vertical-rl] active:cursor-grabbing"
+        >
+          {list.title}
+        </div>
+      </div>
+    );
   }
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`flex w-72 shrink-0 flex-col rounded-md bg-bg-soft/80 ring-1 ring-line/50 ${isDragging ? "opacity-40" : ""}`}
+      className={`flex w-72 shrink-0 flex-col rounded-md bg-bg-soft/80 ring-1 ${
+        overLimit ? "ring-2 ring-rust" : "ring-line/50"
+      } ${isDragging ? "opacity-40" : ""}`}
     >
-      <div
-        {...attributes}
-        {...listeners}
-        className="flex cursor-grab items-center justify-between gap-2 px-3 pb-1 pt-3 active:cursor-grabbing"
-      >
-        <InlineEditable
-          value={list.title}
-          onSave={(v) => renameList(list.id, v)}
-          schema={listTitleSchema}
-          label="Rename list"
-          className="font-display text-xs font-bold uppercase tracking-wide text-surface"
-        />
-        <button
-          onClick={requestDeleteList}
+      <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-3">
+        <div {...attributes} {...listeners} className="min-w-0 flex-1 cursor-grab active:cursor-grabbing">
+          <InlineEditable
+            value={list.title}
+            onSave={(v) => renameList(list.id, v)}
+            schema={listTitleSchema}
+            label="Rename list"
+            className="font-display text-xs font-bold uppercase tracking-wide text-surface"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            onClick={() => (editingWip ? setEditingWip(false) : openWipEditor())}
+            aria-label={`Set WIP limit for ${list.title}`}
+            aria-expanded={editingWip}
+            className="rounded-sm hover:ring-1 hover:ring-line"
+          >
+            {countBadge}
+          </button>
+          <button
+            onClick={() => updateList(list.id, { collapsed: true })}
+            aria-label={`Collapse list ${list.title}`}
+            aria-expanded={true}
+            className="rounded-sm px-1 text-xs text-surface/40 hover:bg-line hover:text-surface"
+          >
+            «
+          </button>
+          <button
+            onClick={requestDeleteList}
           aria-label={`Delete list ${list.title}`}
           className="rounded-sm px-1 text-xs text-surface/40 hover:bg-line hover:text-surface"
         >
-          ✕
-        </button>
+            ✕
+          </button>
+        </div>
       </div>
+
+      {editingWip && (
+        <div className="mx-2 mb-1 rounded-sm bg-bg px-2 py-2 ring-1 ring-line/50">
+          <label className="flex items-center gap-2 font-display text-[10px] uppercase tracking-wide text-surface/60">
+            WIP limit
+            <input
+              autoFocus
+              type="number"
+              min={1}
+              max={99}
+              value={wipDraft}
+              onChange={(e) => setWipDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveWip();
+                if (e.key === "Escape") setEditingWip(false);
+              }}
+              placeholder="None"
+              className="w-16 rounded-sm border border-line/40 bg-bg-soft px-2 py-0.5 text-sm text-surface outline-none focus:border-accent"
+            />
+          </label>
+          {wipError && <p className="mt-1 text-[11px] text-rust">{wipError}</p>}
+          <div className="mt-2 flex gap-2">
+            <button
+              onClick={saveWip}
+              disabled={!parsedWip.success}
+              className="rounded-sm bg-accent px-2 py-1 font-display text-[11px] font-bold uppercase text-ink disabled:opacity-40"
+            >
+              Save
+            </button>
+            {limit !== undefined && (
+              <button
+                onClick={() => {
+                  updateList(list.id, { wipLimit: undefined });
+                  setEditingWip(false);
+                }}
+                className="font-display text-[11px] uppercase text-rust hover:underline"
+              >
+                Remove
+              </button>
+            )}
+            <button
+              onClick={() => setEditingWip(false)}
+              className="font-display text-[11px] uppercase text-surface/50 hover:text-surface"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {cards.length > 1 && (
         <div className="px-3">

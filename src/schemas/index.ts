@@ -9,6 +9,7 @@ export const LIMITS = {
   labelName: 24,
   checklistItem: 200,
   comment: 1000,
+  wipLimit: 99,
 } as const;
 
 function requiredText(max: number) {
@@ -34,6 +35,11 @@ export const descriptionSchema = z.string().max(LIMITS.description, `Max ${LIMIT
 export const labelNameSchema = requiredText(LIMITS.labelName);
 export const checklistTextSchema = requiredText(LIMITS.checklistItem);
 export const commentTextSchema = requiredText(LIMITS.comment);
+export const wipLimitSchema = z
+  .number({ error: "Enter a number" })
+  .int("Whole numbers only")
+  .min(1, "At least 1")
+  .max(LIMITS.wipLimit, `Max ${LIMITS.wipLimit}`);
 
 
 export const labelSchema = z.object({
@@ -80,6 +86,8 @@ export const listSchema = z.object({
   boardId: idSchema,
   title: listTitleSchema,
   cardIds: z.array(idSchema),
+  wipLimit: wipLimitSchema.optional(),
+  collapsed: z.boolean().optional(),
 });
 
 export const boardSchema = z.object({
@@ -109,6 +117,11 @@ export const cardDetailsFormSchema = z.object({
 export const labelFormSchema = labelSchema.pick({ name: true, color: true });
 export const checklistItemFormSchema = checklistItemSchema.pick({ text: true });
 export const commentFormSchema = cardCommentSchema.pick({ text: true });
+export const wipLimitInputSchema = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? undefined : Number(v)))
+  .pipe(wipLimitSchema.optional());
 
 export type CardDetailsForm = z.infer<typeof cardDetailsFormSchema>;
 export type LabelForm = z.infer<typeof labelFormSchema>;
